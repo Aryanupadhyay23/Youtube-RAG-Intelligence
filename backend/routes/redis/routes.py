@@ -46,7 +46,7 @@ def get_chat_history(chat_id: str, video_id: str = "", username: str = "default"
     )
     if not session:
         return {"chat_id": chat_id, "messages": [], "session": None}
-    messages = redis_memory.get_messages(chat_id)
+    messages = redis_memory.get_messages(chat_id, video_id=video_id, username=username)
     return {"chat_id": chat_id, "messages": messages, "session": session}
 
 

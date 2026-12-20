@@ -70,7 +70,13 @@ class ChatService:
             }
             if not existing:
                 inputs["chat_history"] = [turn.model_dump() for turn in request.chat_history] or (
-                    await asyncio.to_thread(redis_memory.get_messages, request.chat_id, limit=MEMORY_WINDOW)
+                    await asyncio.to_thread(
+                        redis_memory.get_messages,
+                        request.chat_id,
+                        limit=MEMORY_WINDOW,
+                        video_id=request.video_id,
+                        username=username,
+                    )
                     if request.chat_id
                     else []
                 )

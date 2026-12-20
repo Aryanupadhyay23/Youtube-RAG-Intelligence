@@ -38,6 +38,20 @@ class TestUpstashRedisMemory(unittest.TestCase):
         self.assertEqual(len(msgs), 1)
         self.assertEqual(msgs[0]["user"], "What is RAG?")
 
+    def test_scoped_chat_messages_do_not_collide(self):
+        chat_id = f"same_chat_{self.ts}"
+        self.service.append_turn("video_a", chat_id, "A", "Answer A", username="alice")
+        self.service.append_turn("video_b", chat_id, "B", "Answer B", username="bob")
+
+        self.assertEqual(
+            self.service.get_messages(chat_id, video_id="video_a", username="alice")[0]["ai"],
+            "Answer A",
+        )
+        self.assertEqual(
+            self.service.get_messages(chat_id, video_id="video_b", username="bob")[0]["ai"],
+            "Answer B",
+        )
+
     def test_delete_session(self):
         chat_id = f"test_chat_003_{self.ts}"
         self.service.create_session(self.test_video_id, chat_id, "To Delete", username="testuser")

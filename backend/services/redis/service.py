@@ -355,17 +355,44 @@ class UpstashRedisMemoryService:
 
         return session_data
 
-    def get_messages(self, chat_id: str, limit: Optional[int] = None) -> List[Dict[str, str]]:
+    def _chat_key(self, chat_id: str, video_id: str = "", username: str = "default") -> str:
+        """Build a collision-resistant chat key while retaining legacy reads."""
+        if video_id:
+            return f"{CHAT_KEY_PREFIX}:{clean_username(username)}:{video_id}:{chat_id}"
+        return f"{CHAT_KEY_PREFIX}:{chat_id}"
+
+    def get_messages(
+        self,
+        chat_id: str,
+        limit: Optional[int] = None,
+        video_id: str = "",
+        username: str = "default",
+    ) -> List[Dict[str, str]]:
         """Retrieve stored message turns for a chat session from Redis."""
-        key = f"{CHAT_KEY_PREFIX}:{chat_id}"
+        key = self._chat_key(chat_id, video_id, username)
         if not self.is_configured:
             with self._fallback_lock:
-                msgs = list(self._fallback_messages.get(chat_id, []))
+                if video_id:
+                    scoped_id = f"{clean_username(username)}:{video_id}:{chat_id}"
+                    msgs = list(self._fallback_messages.get(scoped_id, []))
+                else:
+                    msgs = list(self._fallback_messages.get(chat_id, []))
             if limit is not None:
                 return msgs[-limit:] if limit > 0 else []
             return msgs
 
         res = self._execute(["LRANGE", key, 0, -1])
+        if not res and not video_id and self._redis_degraded:
+            # Compatibility lookup for callers that predate scoped chat keys.
+            # Scoped application paths always provide video_id and username.
+            with self._fallback_lock:
+                candidate_keys = [
+                    stored_key
+                    for stored_key in self._fallback_data
+                    if stored_key.startswith(f"{CHAT_KEY_PREFIX}:") and stored_key.endswith(f":{chat_id}")
+                ]
+            if candidate_keys:
+                res = self._execute(["LRANGE", candidate_keys[0], 0, -1])
         if not res or not isinstance(res, list):
             return []
 
@@ -419,9 +446,13 @@ class UpstashRedisMemoryService:
 
         if not self.is_configured:
             with self._fallback_lock:
-                if chat_id not in self._fallback_messages:
-                    self._fallback_messages[chat_id] = []
-                self._fallback_messages[chat_id].append(turn)
+                scoped_id = f"{u}:{video_id}:{chat_id}"
+                if scoped_id not in self._fallback_messages:
+                    self._fallback_messages[scoped_id] = []
+                self._fallback_messages[scoped_id].append(turn)
+                # Preserve the old local fallback lookup for callers that do
+                # not yet provide video/user scope.
+                self._fallback_messages[chat_id] = self._fallback_messages[scoped_id]
                 fb_key = f"{u}:{video_id}"
                 if fb_key not in self._fallback_sessions:
                     self._fallback_sessions[fb_key] = {}
@@ -430,7 +461,7 @@ class UpstashRedisMemoryService:
 
         # Atomic path (single EVAL): push the turn and update both session hashes
         # in one operation so concurrent appends cannot lose message_count/title updates.
-        chat_key = f"{CHAT_KEY_PREFIX}:{chat_id}"
+        chat_key = self._chat_key(chat_id, video_id, u)
         sess_key = self._user_session_key(video_id, u)
         cat_key = self._user_catalog_key(u)
         eval_result = self._execute(
@@ -471,9 +502,10 @@ class UpstashRedisMemoryService:
                 if fb_key in self._fallback_sessions:
                     self._fallback_sessions[fb_key].pop(chat_id, None)
                 self._fallback_messages.pop(chat_id, None)
+                self._fallback_messages.pop(f"{u}:{video_id}:{chat_id}", None)
             return True
 
-        chat_key = f"{CHAT_KEY_PREFIX}:{chat_id}"
+        chat_key = self._chat_key(chat_id, video_id, u)
         self._execute(["DEL", chat_key])
 
         if video_id:

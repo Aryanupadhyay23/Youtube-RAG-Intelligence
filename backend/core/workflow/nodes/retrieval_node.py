@@ -14,6 +14,17 @@ async def hybrid_retrieve_node(state: RAGState, config: RunnableConfig) -> dict:
     bm25 = config["configurable"]["bm25_retriever"]
     attempt = state.get("retrieval_attempt", 0) + 1
 
-    docs = await hybrid_retrieve(query, vector_store, bm25)
+    # Retrieval is a recoverable stage.  A transient vector/BM25 failure should
+    # still allow the graph to use its corrective-query and web-search paths.
+    try:
+        docs = await hybrid_retrieve(query, vector_store, bm25)
+    except Exception:
+        logger.exception("Retrieval attempt %s failed for query %r", attempt, query)
+        docs = []
+
     logger.info(f"Retrieval attempt {attempt}: found {len(docs)} documents.")
-    return {"retrieved_documents": docs, "retrieval_attempt": attempt}
+    return {
+        "retrieved_documents": docs,
+        "retrieval_attempt": attempt,
+        "retrieval_source": "transcript" if docs else "",
+    }

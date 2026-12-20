@@ -90,6 +90,7 @@ class ChatService:
                 if kind == "on_chain_start" and name in {
                     "rewrite_query", "hybrid_retrieve", "evaluate_retrieval", "correct_query",
                     "web_search", "generate_answer", "direct_answer",
+                    "validate_answer",
                 }:
                     yield self._sse("workflow_status", {"node": name, "message": f"Starting node: {name}"})
                 elif kind == "on_chain_end" and name == "direct_answer":

@@ -65,20 +65,13 @@ else:
     GOOGLE_API_KEYS = list(dict.fromkeys(GOOGLE_API_KEYS))
 
 # Fallback for single GOOGLE_API_KEY (used by embeddings & legacy callers)
-GOOGLE_API_KEY = (
-    _clean_env(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"))
-    or (GOOGLE_API_KEYS[0] if GOOGLE_API_KEYS else "")
+GOOGLE_API_KEY = _clean_env(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")) or (
+    GOOGLE_API_KEYS[0] if GOOGLE_API_KEYS else ""
 )
 
-GOOGLE_MODEL = _clean_env(
-    os.environ.get("GOOGLE_MODEL")
-    or os.environ.get("GEMINI_MODEL")
-    or "gemini-3.5-flash-lite"
-)
+GOOGLE_MODEL = _clean_env(os.environ.get("GOOGLE_MODEL") or os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite")
 GOOGLE_SUMMARY_MODEL = _clean_env(
-    os.environ.get("GOOGLE_SUMMARY_MODEL")
-    or os.environ.get("GEMINI_SUMMARY_MODEL")
-    or GOOGLE_MODEL
+    os.environ.get("GOOGLE_SUMMARY_MODEL") or os.environ.get("GEMINI_SUMMARY_MODEL") or GOOGLE_MODEL
 )
 GOOGLE_MAX_RETRIES = _int_env("GOOGLE_MAX_RETRIES", "3")
 
@@ -96,29 +89,6 @@ SUPADATA_KEYS = [
     )
 ]
 
-# --- Ollama Configuration (Legacy Fallback) ---
-OLLAMA_API_KEYS = [
-    cleaned
-    for key in [
-        os.environ.get("OLLAMA_API_KEY_ONE") or os.environ.get("OLLAMA_API_KEY_1"),
-        os.environ.get("OLLAMA_API_KEY_SECOND")
-        or os.environ.get("OLLAMA_API_KEY_TWO")
-        or os.environ.get("OLLAMA_API_KEY_2"),
-        os.environ.get("OLLAMA_API_KEY_THIRD")
-        or os.environ.get("OLLAMA_API_KEY_THREE")
-        or os.environ.get("OLLAMA_API_KEY_3"),
-        os.environ.get("OLLAMA_API_KEY"),
-        os.environ.get("OLLAMA"),
-    ]
-    if (cleaned := _clean_env(key))
-]
-# Deduplicate while preserving order
-OLLAMA_API_KEYS = list(dict.fromkeys(OLLAMA_API_KEYS))
-OLLAMA_HOST = _clean_env(os.environ.get("OLLAMA_HOST", "https://ollama.com"))
-OLLAMA_SUMMARY_MODEL = _clean_env(os.environ.get("OLLAMA_SUMMARY_MODEL", "gemma4:31b-cloud"))
-OLLAMA_MODEL = _clean_env(os.environ.get("OLLAMA_MODEL")) or OLLAMA_SUMMARY_MODEL
-OLLAMA_NUM_CTX = _int_env("OLLAMA_NUM_CTX", "131072")
-
 
 # --- Active video cache in process memory ---
 MAX_ACTIVE_VIDEOS = _int_env("MAX_ACTIVE_VIDEOS", "10")
@@ -127,9 +97,7 @@ VIDEO_INACTIVITY_TTL_MINUTES = _int_env("VIDEO_INACTIVITY_TTL_MINUTES", "45")
 # --- Qdrant Cloud video embedding cache ---
 # QDRANT_CLUSTER_ENDPOINT is the Cloud URL shown in the Qdrant dashboard.
 QDRANT_API_KEY = _clean_env(os.environ.get("QDRANT_API_KEY"))
-QDRANT_CLUSTER_ENDPOINT = _clean_env(
-    os.environ.get("QDRANT_CLUSTER_ENDPOINT") or os.environ.get("QDRANT_URL")
-)
+QDRANT_CLUSTER_ENDPOINT = _clean_env(os.environ.get("QDRANT_CLUSTER_ENDPOINT") or os.environ.get("QDRANT_URL"))
 QDRANT_COLLECTION = _clean_env(os.environ.get("QDRANT_COLLECTION", "youtube_video_embeddings"))
 QDRANT_KEEPALIVE_REQUESTS = max(10, _int_env("QDRANT_KEEPALIVE_REQUESTS", "10"))
 

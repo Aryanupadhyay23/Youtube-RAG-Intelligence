@@ -169,20 +169,19 @@ jobs:
       - name: Test Container Health Check
         run: |
           docker run -d --name test_container \
-            -p 8000:8000 \
             -p 7860:7860 \
             app:${{ github.sha }}
 
-          # Poll /health for up to 120 seconds (cold-starting LangChain can be slow)
+          # Poll /health inside container for up to 120 seconds (backend is bound to 127.0.0.1)
           for i in {1..60}; do
             sleep 2
-            if curl -sf http://localhost:8000/health | grep healthy; then
+            if docker exec test_container python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read().decode())" | grep healthy; then
               echo "FastAPI container passed pre-deployment health check!"
               break
             fi
           done
 
-          curl --fail http://localhost:8000/health
+          docker exec test_container python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read().decode())" | grep healthy
           docker stop test_container
           docker rm test_container
 

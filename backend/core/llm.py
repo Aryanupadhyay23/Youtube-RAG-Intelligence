@@ -1,5 +1,6 @@
 import logging
 from functools import lru_cache
+from typing import Any
 from langchain_google_genai import ChatGoogleGenerativeAI
 from backend.config import (
     GOOGLE_API_KEYS,
@@ -10,6 +11,13 @@ from backend.config import (
 from backend.utils.constants import LLM_TEMPERATURE
 
 logger = logging.getLogger(__name__)
+
+
+def extract_message_text(content: Any) -> str:
+    """Normalize LangChain message content (string or list of content blocks) to plain text."""
+    if isinstance(content, list):
+        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
+    return content or ""
 
 
 def _mask_api_key(key: str) -> str:

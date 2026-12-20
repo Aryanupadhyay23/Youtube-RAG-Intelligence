@@ -63,4 +63,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
 # Run both servers under a single supervisor shell: if either process dies the
 # container exits (and --restart unless-stopped brings it back) instead of
 # silently serving only one side.
-CMD ["bash", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port 8000 & UVICORN_PID=$!; streamlit run frontend/app.py --server.port=7860 --server.address=0.0.0.0 --server.fileWatcherType=none --browser.gatherUsageStats=false & STREAMLIT_PID=$!; wait -n; EXIT_CODE=$?; echo 'A server process exited; stopping container.'; kill $UVICORN_PID $STREAMLIT_PID 2>/dev/null || true; exit $EXIT_CODE"]
+CMD ["bash", "-c", "uvicorn backend.main:app --host 127.0.0.1 --port 8000 & UVICORN_PID=$!; streamlit run frontend/app.py --server.port=7860 --server.address=0.0.0.0 --server.fileWatcherType=none --browser.gatherUsageStats=false & STREAMLIT_PID=$!; wait -n; EXIT_CODE=$?; echo 'A server process exited; stopping container.'; kill $UVICORN_PID $STREAMLIT_PID 2>/dev/null || true; exit $EXIT_CODE"]

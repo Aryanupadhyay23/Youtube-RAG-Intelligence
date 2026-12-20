@@ -49,12 +49,11 @@ docker run -d \
     --name "${CONTAINER_NAME}" \
     --restart unless-stopped \
     -p 7860:7860 \
-    -p 8000:8000 \
     "${ENV_ARGS[@]}" \
     "${IMAGE_URI}" \
     bash -c '
         uvicorn backend.main:app \
-            --host 0.0.0.0 \
+            --host 127.0.0.1 \
             --port 8000 \
             --root-path /youtube-rag-backend &
 
@@ -78,7 +77,7 @@ echo "YouTube RAG container started."
 # broken container as healthy.
 HEALTHY=0
 for _ in {1..60}; do
-    if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+    if docker exec "${CONTAINER_NAME}" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)" >/dev/null 2>&1; then
         HEALTHY=1
         break
     fi
@@ -91,6 +90,5 @@ if [ "${HEALTHY}" != "1" ]; then
     exit 1
 fi
 
-echo "Backend health check passed."
+echo "Backend health check passed (internal-only on 127.0.0.1:8000)."
 echo "Frontend: http://aryan-projects.duckdns.org/youtube-rag/"
-echo "Backend docs: http://aryan-projects.duckdns.org/youtube-rag-backend/docs"

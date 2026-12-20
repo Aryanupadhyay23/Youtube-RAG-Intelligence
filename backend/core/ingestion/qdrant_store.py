@@ -191,7 +191,11 @@ class QdrantVideoCache:
             ]
             client.upsert(collection_name=self.collection_name, points=points, wait=True)
             # Writing this last means a future reader only treats fully-uploaded videos as cache hits.
-            manifest = {"metadata": metadata, "transcript_text": transcript_text, "transcript_segments": transcript_segments}
+            manifest = {
+                "metadata": metadata,
+                "transcript_text": transcript_text,
+                "transcript_segments": transcript_segments,
+            }
             client.upsert(
                 collection_name=self.collection_name,
                 points=[

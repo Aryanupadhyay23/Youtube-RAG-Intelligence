@@ -1,15 +1,49 @@
 import asyncio
 import logging
-from typing import AsyncGenerator, Dict, Any
+from typing import Any, AsyncGenerator, Dict
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.output_parsers import StrOutputParser
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from backend.core.prompts import CHUNK_SUMMARY_PROMPT, FINAL_SUMMARY_PROMPT
-from backend.utils.constants import SUMMARY_CHUNK_SIZE, SUMMARY_CHUNK_OVERLAP
 from backend.core.llm import load_summary_llm
+from backend.core.prompts import CHUNK_SUMMARY_PROMPT, FINAL_SUMMARY_PROMPT
+from backend.utils.constants import SUMMARY_CHUNK_OVERLAP, SUMMARY_CHUNK_SIZE
 
 logger = logging.getLogger(__name__)
+
+
+def _split_transcript(transcript_text: str) -> list[str]:
+    """Split transcript text into bounded chunks for map-reduce summarization."""
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=SUMMARY_CHUNK_SIZE,
+        chunk_overlap=SUMMARY_CHUNK_OVERLAP,
+    )
+    return splitter.split_text(transcript_text)
+
+
+async def _map_chunks(chunks: list[str], llm: Any, max_concurrency: int) -> list[str]:
+    """Summarize transcript chunks in parallel with bounded concurrency."""
+    semaphore = asyncio.Semaphore(max_concurrency)
+    map_chain = CHUNK_SUMMARY_PROMPT | llm | StrOutputParser()
+    total_chunks = len(chunks)
+
+    async def summarize_chunk(idx: int, chunk: str) -> tuple[int, str]:
+        async with semaphore:
+            try:
+                summary = await map_chain.ainvoke(
+                    {
+                        "chunk": chunk,
+                        "timestamp": f"Section {idx + 1}/{total_chunks}",
+                    }
+                )
+                return idx, summary
+            except Exception as e:
+                logger.warning(f"Failed to summarize chunk {idx + 1}: {e}")
+                return idx, chunk[:500] + "..."
+
+    results = await asyncio.gather(*(summarize_chunk(idx, chunk) for idx, chunk in enumerate(chunks)))
+    results.sort(key=lambda x: x[0])
+    return [r[1] for r in results]
 
 
 async def generate_summary_async(
@@ -24,46 +58,15 @@ async def generate_summary_async(
     if llm is None:
         llm = load_summary_llm()
 
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=SUMMARY_CHUNK_SIZE,
-        chunk_overlap=SUMMARY_CHUNK_OVERLAP,
-    )
-    chunks = splitter.split_text(transcript_text)
-
+    chunks = _split_transcript(transcript_text)
     if not chunks:
         return "No transcript text available to summarize."
 
-    if len(chunks) == 1:
-        # Single-pass: use final summary prompt directly
-        chain = FINAL_SUMMARY_PROMPT | llm | StrOutputParser()
-        return await chain.ainvoke({"section_summaries": chunks[0]})
-
-    # Parallel Map phase with bounded concurrency
-    semaphore = asyncio.Semaphore(max_concurrency)
-
-    async def summarize_chunk(idx: int, chunk: str) -> tuple[int, str]:
-        async with semaphore:
-            try:
-                map_chain = CHUNK_SUMMARY_PROMPT | llm | StrOutputParser()
-                summary = await map_chain.ainvoke(
-                    {
-                        "chunk": chunk,
-                        "timestamp": f"Section {idx + 1}/{len(chunks)}",
-                    }
-                )
-                return idx, summary
-            except Exception as e:
-                logger.warning(f"Failed to summarize chunk {idx + 1}: {e}")
-                # Fallback to truncated text
-                return idx, chunk[:500] + "..."
-
-    tasks = [summarize_chunk(idx, chunk) for idx, chunk in enumerate(chunks)]
-    results = await asyncio.gather(*tasks)
-    results.sort(key=lambda x: x[0])
-    partial_summaries = [r[1] for r in results]
-
-    # Reduce phase: synthesize full structured summary
     reduce_chain = FINAL_SUMMARY_PROMPT | llm | StrOutputParser()
+    if len(chunks) == 1:
+        return await reduce_chain.ainvoke({"section_summaries": chunks[0]})
+
+    partial_summaries = await _map_chunks(chunks, llm, max_concurrency)
     return await reduce_chain.ainvoke({"section_summaries": "\n\n".join(partial_summaries)})
 
 
@@ -82,64 +85,29 @@ async def generate_summary_stream(
     if llm is None:
         llm = load_summary_llm()
 
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=SUMMARY_CHUNK_SIZE,
-        chunk_overlap=SUMMARY_CHUNK_OVERLAP,
-    )
-    chunks = splitter.split_text(transcript_text)
-
+    chunks = _split_transcript(transcript_text)
     if not chunks:
         yield {"type": "status", "message": "No transcript text found."}
         yield {"type": "end"}
         return
 
-    total_chunks = len(chunks)
-
-    if total_chunks == 1:
-        yield {"type": "status", "message": "Generating single-pass summary..."}
-        chain = FINAL_SUMMARY_PROMPT | llm | StrOutputParser()
-        async for token in chain.astream({"section_summaries": chunks[0]}):
-            if token:
-                yield {"type": "token", "token": token}
-        yield {"type": "end"}
-        return
-
-    # Parallel Map phase
-    yield {
-        "type": "status",
-        "message": f"Processing {total_chunks} sections in parallel (concurrency limit: {max_concurrency})...",
-    }
-
-    semaphore = asyncio.Semaphore(max_concurrency)
-
-    async def summarize_chunk(idx: int, chunk: str) -> tuple[int, str]:
-        async with semaphore:
-            try:
-                map_chain = CHUNK_SUMMARY_PROMPT | llm | StrOutputParser()
-                summary = await map_chain.ainvoke(
-                    {
-                        "chunk": chunk,
-                        "timestamp": f"Section {idx + 1}/{total_chunks}",
-                    }
-                )
-            except Exception as e:
-                logger.warning(f"Chunk {idx + 1} summary failed: {e}")
-                summary = chunk[:500] + "..."
-            return idx, summary
-
-    tasks = [summarize_chunk(idx, chunk) for idx, chunk in enumerate(chunks)]
-    results = await asyncio.gather(*tasks)
-    results.sort(key=lambda x: x[0])
-    partial_summaries = [r[1] for r in results]
-
-    # Reduce Phase: Stream tokens
-    yield {
-        "type": "status",
-        "message": "Synthesizing executive overview, key topics, and takeaways...",
-    }
-
     reduce_chain = FINAL_SUMMARY_PROMPT | llm | StrOutputParser()
-    async for token in reduce_chain.astream({"section_summaries": "\n\n".join(partial_summaries)}):
+    if len(chunks) == 1:
+        yield {"type": "status", "message": "Generating single-pass summary..."}
+        section_input = chunks[0]
+    else:
+        yield {
+            "type": "status",
+            "message": f"Processing {len(chunks)} sections in parallel (concurrency limit: {max_concurrency})...",
+        }
+        partial_summaries = await _map_chunks(chunks, llm, max_concurrency)
+        yield {
+            "type": "status",
+            "message": "Synthesizing executive overview, key topics, and takeaways...",
+        }
+        section_input = "\n\n".join(partial_summaries)
+
+    async for token in reduce_chain.astream({"section_summaries": section_input}):
         if token:
             yield {"type": "token", "token": token}
 

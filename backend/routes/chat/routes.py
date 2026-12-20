@@ -5,6 +5,7 @@ from starlette.background import BackgroundTask
 from backend.application.chat_service import ChatService
 from backend.core.llm import load_llm
 from backend.core.workflow.graph import build_langgraph
+from backend.domain.errors import error_payload
 from backend.routes.chat.schemas import ChatRequest
 
 router = APIRouter(tags=["Chat & Streaming"])
@@ -34,8 +35,10 @@ async def chat_stream(req: ChatRequest, request: Request):
     except Exception as error:
         # Keep initialization failures in the same structured SSE contract as
         # failures that occur after the stream starts.
+        payload = error_payload(error)
+
         async def error_stream():
-            yield service._sse("error", {"code": getattr(error, "code", "INTERNAL_ERROR"), "message": str(error)})
+            yield service._sse("error", payload)
 
         return StreamingResponse(error_stream(), media_type="text/event-stream")
 

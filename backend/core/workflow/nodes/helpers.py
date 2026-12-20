@@ -26,6 +26,9 @@ def format_chat_history(history: list) -> list:
     """Convert the last MEMORY_WINDOW turns to LangChain Human/AI messages."""
     messages = []
     for turn in history[-MEMORY_WINDOW:]:
+        if not isinstance(turn, dict) or "user" not in turn or "ai" not in turn:
+            logger.warning("Skipping malformed chat-history turn: %r", turn)
+            continue
         messages.extend(
             [
                 HumanMessage(content=turn["user"]),

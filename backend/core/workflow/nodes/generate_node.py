@@ -1,5 +1,6 @@
 from langchain_core.runnables import RunnableConfig
 
+from backend.core.llm import extract_message_text
 from backend.core.workflow.state import RAGState
 from backend.core.workflow.nodes.helpers import format_docs_with_timestamps, format_chat_history
 from backend.core.prompts import ANSWER_PROMPT
@@ -20,9 +21,7 @@ async def generate_answer(state: RAGState, config: RunnableConfig) -> dict:
     )
 
     response = await config["configurable"]["llm"].ainvoke(messages, config)
-    answer = response.content
-    if isinstance(answer, list):
-        answer = "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in answer)
+    answer = extract_message_text(response.content)
 
     # Maintain conversational memory in agent state across turns via LangGraph Checkpointer
     updated_history = list(state.get("chat_history") or [])

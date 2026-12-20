@@ -24,18 +24,25 @@ async def evaluate_retrieval(state: RAGState, config: RunnableConfig) -> dict:
             .with_structured_output(GradeResult, method="function_calling")
             .ainvoke(messages)
         )
-        is_rel = bool(getattr(response, "relevant", False))
+        raw_relevant = getattr(response, "relevant", False)
+        if isinstance(raw_relevant, str):
+            is_rel = raw_relevant.strip().lower() in {"true", "yes", "1", "relevant"}
+        else:
+            is_rel = bool(raw_relevant)
         score = getattr(response, "score", None)
-        if score is not None and score == 0:
-            is_rel = False
+        if score is not None:
+            try:
+                if float(score) <= 0:
+                    is_rel = False
+            except (TypeError, ValueError):
+                logger.warning("Ignoring non-numeric retrieval grade score: %r", score)
         grade = "GOOD" if is_rel else "POOR"
     except Exception as e:
-        err_msg = str(e).lower()
-        if "not relevant" in err_msg or "irrelevant" in err_msg or "score: 0" in err_msg:
-            grade = "POOR"
-        else:
-            logger.warning(f"Grading failed with unexpected error, defaulting to GOOD: {e}")
-            grade = "GOOD"
+        # A failed grader cannot establish relevance.  Treating this as GOOD
+        # risks grounding the answer on unrelated transcript chunks; the graph
+        # can safely retry retrieval and eventually use web search instead.
+        logger.warning("Retrieval grading failed; routing through fallback path: %s", e)
+        grade = "POOR"
 
     logger.info(f"Retrieval graded as: {grade}")
     return {"retrieval_score": grade}
@@ -43,6 +50,7 @@ async def evaluate_retrieval(state: RAGState, config: RunnableConfig) -> dict:
 
 def route_after_evaluation(state: RAGState) -> str:
     """Conditional edge router following retrieval evaluation."""
-    if state["retrieval_score"] == "GOOD":
+    if state.get("retrieval_score") == "GOOD":
         return "generate_answer"
-    return "correct_query" if state["retrieval_attempt"] < MAX_RETRIEVAL_ATTEMPTS else "web_search"
+    attempt = state.get("retrieval_attempt", 0)
+    return "correct_query" if attempt < MAX_RETRIEVAL_ATTEMPTS else "web_search"

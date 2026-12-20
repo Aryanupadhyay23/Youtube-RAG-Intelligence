@@ -16,7 +16,7 @@ def _http_error(response: requests.Response) -> str:
 
 
 def _iter_sse(response: requests.Response) -> Generator[Dict[str, str], None, None]:
-    """Parse a Server-Sent Events stream into {'type', 'value'} dicts (status/token/error)."""
+    """Parse structured chat SSE while accepting legacy event names."""
     event_type = None
     for line in response.iter_lines():
         if not line:
@@ -34,12 +34,18 @@ def _iter_sse(response: requests.Response) -> Generator[Dict[str, str], None, No
             except json.JSONDecodeError:
                 continue
 
-            if event_type == "status":
-                yield {"type": "status", "value": data.get("message", "")}
+            if event_type in {"status", "workflow_status"}:
+                yield {"type": "status", "value": data.get("message", ""), "node": data.get("node", "")}
             elif event_type == "token":
-                yield {"type": "token", "value": data.get("token", "")}
+                yield {"type": "token", "value": data.get("content", data.get("token", ""))}
             elif event_type == "error":
-                yield {"type": "error", "value": data.get("error", "Unknown error")}
+                yield {
+                    "type": "error",
+                    "value": data.get("message", data.get("error", "Unknown error")),
+                    "code": data.get("code", "INTERNAL_ERROR"),
+                }
+            elif event_type == "completed":
+                yield {"type": "completed", "value": data.get("has_answer", False)}
             # The event type applies only to the event that follows it —
             # reset it so untyped data lines are never misattributed.
             event_type = None
